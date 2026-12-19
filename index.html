@@ -2176,6 +2176,17 @@ async function loadFromFirestore() {
     });
     allRecipes.sort((a,b) => a.name.localeCompare(b.name));
 
+    // One-time cleanup: drop "1x 2x 3x" scaling-button lines saved as
+    // ingredients by older imports, recalculate the WIC score, and save.
+    allRecipes.forEach(r => {
+      if (!Array.isArray(r.ingredients)) return;
+      const cleaned = r.ingredients.filter(i => !isJunkIngredientLine(i));
+      if (cleaned.length === r.ingredients.length) return;
+      r.ingredients = cleaned;
+      r.wicScore = calcWicScore(cleaned);
+      saveRecipeToFirestore(r);
+    });
+
     // Load week plan
     const planDoc = await getDoc(doc(db, 'weekplan', 'current'));
     if (planDoc.exists()) {
@@ -2217,14 +2228,18 @@ async function loadFromFirestore() {
         r.id = change.doc.id;
         if (change.type === 'added') {
           if (!allRecipes.find(x => x.id === r.id)) {
-            allRecipes.push(r);
-            allRecipes.sort((a,b) => a.name.localeCompare(b.name));
+            changeRecipeList(() => {
+              allRecipes.push(r);
+              sortRecipesByName();
+            });
           }
         } else if (change.type === 'modified') {
           const idx = allRecipes.findIndex(x => x.id === r.id);
           if (idx >= 0) allRecipes[idx] = r;
         } else if (change.type === 'removed') {
-          allRecipes = allRecipes.filter(x => x.id !== r.id);
+          changeRecipeList(() => {
+            allRecipes = allRecipes.filter(x => x.id !== r.id);
+          });
         }
       });
       if (allRecipes.length > 0) renderLibrary();
@@ -2269,6 +2284,44 @@ window.addEventListener('load', loadFromFirestore);
 // ── Global state ──
 let allRecipes = [];
 let weekPlan = Array.from({length:7}, () => [null, null, null]);
+
+// ── Keep planner slots pointing at the right recipe ──
+// weekPlan, the open recipe, the anchors and the WIC overrides all store a
+// recipe's position in allRecipes. Adding, removing or re-sorting recipes
+// shifts those positions, so every change to the list goes through this
+// helper: it remembers which recipe each slot held, runs the change, then
+// looks each recipe up again at its new position.
+function changeRecipeList(change) {
+  const recipeAt = i => (typeof i === 'number' && i >= 0) ? (allRecipes[i] || null) : null;
+  const planBefore = weekPlan.map(day => day.map(slot => slot === 'LEFTOVERS' ? slot : recipeAt(slot)));
+  const currentBefore = recipeAt(currentRecipeIndex);
+  const anchorsBefore = anchorIndices.map(recipeAt);
+  const overridesBefore = Object.entries(wicOverrides).map(([i, o]) => [recipeAt(Number(i)), o]);
+
+  change();
+
+  const positionOf = r => { const i = r ? allRecipes.indexOf(r) : -1; return i >= 0 ? i : null; };
+  weekPlan = planBefore.map(day => day.map(slot => slot === 'LEFTOVERS' ? slot : positionOf(slot)));
+  const current = positionOf(currentBefore);
+  currentRecipeIndex = current === null ? -1 : current;
+  anchorIndices = anchorsBefore.map(positionOf).filter(i => i !== null);
+  wicOverrides = {};
+  overridesBefore.forEach(([r, o]) => { const i = positionOf(r); if (i !== null) wicOverrides[i] = o; });
+
+  // If the planner is on screen, redraw it so its buttons use the new positions
+  if (document.getElementById('page-planner')?.classList.contains('active')) initPlanner();
+}
+
+// ── Junk ingredient lines ──
+// Many recipe sites show "1x 2x 3x" buttons for scaling servings. Paprika and
+// some web pages save that button text as if it were an ingredient.
+function isJunkIngredientLine(text) {
+  return /^\s*(?:ingredients\s*)?(?:[\d½¼¾⅓⅔.\/]+\s*[x×]\s*)+$/i.test(String(text));
+}
+
+function sortRecipesByName() {
+  allRecipes.sort((a,b) => a.name.localeCompare(b.name));
+}
 
 // ── WIC Eligibility Engine (based on official Maine WIC food list) ──
 //
@@ -2438,6 +2491,8 @@ function parseRecipeHTML(html, filename) {
       // Skip section headers: any line ending with ":" and containing no digits
       // e.g. "Buffalo Cauliflower Tacos:", "Avocado Crema:", "For the sauce:"
       if (t.endsWith(':') && !/\d/.test(t)) return false;
+      // Skip "1x 2x 3x" serving-scaler text
+      if (isJunkIngredientLine(t)) return false;
       return true;
     });
 
@@ -2466,11 +2521,13 @@ function handleFiles(files) {
       }
       loaded++;
       if (loaded === fileArray.length) {
+        changeRecipeList(() => {
+          newRecipes.forEach(r => allRecipes.push(r));
+          sortRecipesByName();
+        });
         newRecipes.forEach(r => {
-          allRecipes.push(r);
           if (window._saveRecipe) window._saveRecipe(r);
         });
-        allRecipes.sort((a,b) => a.name.localeCompare(b.name));
         renderLibrary();
       }
     };
@@ -3678,14 +3735,14 @@ async function fetchWithFallback(url) {
         if (data.title && data.ingredients) {
           const recipe = {
             name: data.title,
-            ingredients: data.ingredients,
+            ingredients: data.ingredients.filter(i => !isJunkIngredientLine(i)),
             directions: data.instructions || [],
             cookTime: data.cookTime || '',
             servings: data.servings || '',
             sourceUrl: url,
             sourceLabel: new URL(url).hostname.replace('www.',''),
             stars: 0,
-            wicScore: calcWicScore(data.ingredients),
+            wicScore: calcWicScore(data.ingredients.filter(i => !isJunkIngredientLine(i))),
             notes: ''
           };
           showImportPreview(recipe, url);
@@ -3780,7 +3837,7 @@ function parseJsonLdRecipe(item, sourceUrl) {
   // Ingredients
   let ingredients = [];
   if (Array.isArray(item.recipeIngredient)) {
-    ingredients = item.recipeIngredient.map(i => String(i).trim()).filter(i => i && !i.endsWith(':'));
+    ingredients = item.recipeIngredient.map(i => String(i).trim()).filter(i => i && !i.endsWith(':') && !isJunkIngredientLine(i));
   }
 
   // Directions
@@ -3815,7 +3872,7 @@ function parseMicrodataRecipe(el, sourceUrl) {
 
   const ingredients = Array.from(el.querySelectorAll('[itemprop="recipeIngredient"]'))
     .map(e => e.textContent.trim())
-    .filter(t => t && !t.endsWith(':'));
+    .filter(t => t && !t.endsWith(':') && !isJunkIngredientLine(t));
 
   const directions = Array.from(el.querySelectorAll('[itemprop="recipeInstructions"] p, [itemprop="recipeInstructions"] li'))
     .map(e => e.textContent.trim()).filter(Boolean);
@@ -3877,8 +3934,10 @@ function showImportPreview(recipe, url) {
 
 function confirmImport() {
   if (!pendingImportRecipe) return;
-  allRecipes.push(pendingImportRecipe);
-  allRecipes.sort((a,b) => a.name.localeCompare(b.name));
+  changeRecipeList(() => {
+    allRecipes.push(pendingImportRecipe);
+    sortRecipesByName();
+  });
   if (window._saveRecipe) window._saveRecipe(pendingImportRecipe);
   if (document.getElementById('stats-section').style.display === 'none' && allRecipes.length === 1) {
     document.getElementById('upload-zone').style.display = 'none';
@@ -4100,7 +4159,7 @@ async function startPhotoImport() {
     const recipe = {
       id: 'photo_' + Date.now(),
       name: data.title,
-      ingredients: data.ingredients,
+      ingredients: data.ingredients.filter(i => !isJunkIngredientLine(i)),
       directions: data.instructions || [],
       servings: data.servings || '',
       cookTime: data.cookTime || '',
@@ -4108,7 +4167,7 @@ async function startPhotoImport() {
       stars: 0,
       sourceLabel: isPdf ? '📄 PDF import' : '📷 Photo import',
       sourceUrl: '',
-      wicScore: calcWicScore(data.ingredients),
+      wicScore: calcWicScore(data.ingredients.filter(i => !isJunkIngredientLine(i))),
       notes: ''
     };
 
@@ -4155,8 +4214,10 @@ function showPhotoImportPreview(recipe) {
 
 function confirmPhotoImport() {
   if (!pendingImportRecipe) return;
-  allRecipes.push(pendingImportRecipe);
-  allRecipes.sort((a,b) => a.name.localeCompare(b.name));
+  changeRecipeList(() => {
+    allRecipes.push(pendingImportRecipe);
+    sortRecipesByName();
+  });
   if (window._saveRecipe) window._saveRecipe(pendingImportRecipe);
   if (document.getElementById('stats-section').style.display === 'none' && allRecipes.length === 1) {
     document.getElementById('upload-zone').style.display = 'none';
