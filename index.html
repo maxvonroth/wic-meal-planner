@@ -4,8 +4,62 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Maine WIC Meal Planner</title>
+<script>
+/* ================================================================
+   HOUSEHOLDS
+   One copy of the app serves more than one family. Each household
+   has its own PIN, its own recipes and week plan in Firestore, and
+   can turn the WIC features off.
+
+   Open the app with ?home=<key> once (e.g. ?home=fl) and this
+   device remembers that household. ?home=main switches back.
+   PIN hashes: run  await hashPin('1234')  in the browser console.
+================================================================ */
+window.HOUSEHOLDS = {
+  main: {
+    title:    'Maine WIC Meal Planner',
+    appName:  'WIC Meal Planner',
+    subtitle: 'Maine • 2026',
+    pinHash:  '4dfc32fc79b06f35f05d8b431cdc32ce5b38d1c6cef268fc4d6e83574411b553',
+    wic:      true,
+    dataPath: [],                 // recipes + weekplan at the top level
+  },
+  fl: {
+    title:    'Family Meal Planner',
+    appName:  'Meal Planner',
+    subtitle: 'Recipes • Planning • Shopping',
+    pinHash:  'd07164a628596323ebcf8796dee0e5c164620e0922b52483bc805f54416ee73c',
+    wic:      false,
+    dataPath: ['households', 'fl'],
+    seedFrom: 'main',             // first visit copies main's recipes
+  },
+};
+(function () {
+  let key = new URLSearchParams(location.search).get('home');
+  if (key && window.HOUSEHOLDS[key]) localStorage.setItem('wic_home', key);
+  key = localStorage.getItem('wic_home');
+  if (!window.HOUSEHOLDS[key]) key = 'main';
+  window.HOME_KEY = key;
+  window.HOME = window.HOUSEHOLDS[key];
+  window.WIC_ON = window.HOME.wic !== false;
+  document.title = window.HOME.title;
+  if (!window.WIC_ON) document.documentElement.classList.add('no-wic');
+})();
+</script>
 <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
+  /* Households with WIC turned off hide every WIC-only element */
+  .no-wic .wic-only,
+  .no-wic .wic-score,
+  .no-wic .wic-summary-box,
+  .no-wic .edit-wic-toggle,
+  .no-wic .ing-dot,
+  .no-wic .wic-dot-inline,
+  .no-wic .anchor-result-wic,
+  .no-wic .suggestion-wic,
+  .no-wic .week-cell-wic,
+  .no-wic .picker-row-wic { display: none !important; }
+  .no-wic .stats-bar { grid-template-columns: repeat(2, 1fr); }
   :root {
     --cream: #FAF7F2;
     --warm-white: #FFFFFF;
@@ -1491,7 +1545,7 @@
 <div id="lock-screen">
   <div class="lock-card">
     <div class="lock-icon">🌿</div>
-    <div class="lock-title">WIC Meal Planner</div>
+    <div class="lock-title" data-app-name>WIC Meal Planner</div>
     <div class="lock-sub">Enter your PIN to continue</div>
     <input
       class="lock-input"
@@ -1511,7 +1565,7 @@
     </label>
     <div class="lock-hint">
       To set a PIN: open the browser console and run <code>await hashPin('yourPIN')</code>,
-      then paste the result into the <code>AUTH</code> config in the source.
+      then paste the result into that household's <code>pinHash</code> in <code>HOUSEHOLDS</code>.
     </div>
   </div>
 </div>
@@ -1520,13 +1574,13 @@
   <div class="logo">
     <div class="logo-icon">🌿</div>
     <div>
-      <div class="logo-text">WIC Meal Planner</div>
-      <div class="logo-sub">Maine • 2026</div>
+      <div class="logo-text" data-app-name>WIC Meal Planner</div>
+      <div class="logo-sub" id="logo-sub">Maine • 2026</div>
     </div>
   </div>
   <nav>
     <button class="active" onclick="showPage('recipes')">📚 Recipes</button>
-    <button onclick="showPage('benefits')">🛒 WIC Benefits</button>
+    <button class="wic-only" onclick="showPage('benefits')">🛒 WIC Benefits</button>
     <button onclick="showPage('planner')">📅 Meal Planner</button>
     <button onclick="showPage('shopping')">🧾 Shopping List</button>
   </nav>
@@ -1577,11 +1631,11 @@
           <span class="stat-num" id="stat-total">0</span>
           <span class="stat-label">Recipes</span>
         </div>
-        <div class="stat-card">
+        <div class="stat-card wic-only">
           <span class="stat-num" id="stat-wic-high">0</span>
           <span class="stat-label">High WIC Coverage</span>
         </div>
-        <div class="stat-card">
+        <div class="stat-card wic-only">
           <span class="stat-num" id="stat-avg-wic">0%</span>
           <span class="stat-label">Avg WIC Score</span>
         </div>
@@ -1597,7 +1651,7 @@
           <input type="text" id="search-input" placeholder="Search recipes or ingredients…" oninput="filterRecipes()">
         </div>
         <button class="filter-btn active" onclick="setFilter('all', this)">All</button>
-        <button class="filter-btn" onclick="setFilter('high-wic', this)">⭐ High WIC</button>
+        <button class="filter-btn wic-only" onclick="setFilter('high-wic', this)">⭐ High WIC</button>
         <button class="filter-btn" onclick="setFilter('lunch', this)">Lunch</button>
         <button class="filter-btn" onclick="setFilter('dinner', this)">Dinner</button>
       </div>
@@ -1832,7 +1886,7 @@
       </div>
       <div style="display:flex;gap:8px;">
         <button class="btn-secondary" onclick="copyShoppingList()">📋 Copy</button>
-        <button class="btn-secondary" onclick="toggleShoppingView()" id="view-toggle-btn">🗂 By Section</button>
+        <button class="btn-secondary wic-only" onclick="toggleShoppingView()" id="view-toggle-btn">🗂 By Section</button>
         <button type="button" class="btn-primary" id="print-btn" onclick="event.preventDefault(); printShopping();">🖨 Print</button>
       </div>
     </div>
@@ -1847,7 +1901,7 @@
       <div class="shopping-summary no-print" id="shopping-summary"></div>
       <!-- Print header (only shows when printing) -->
       <div class="print-header">
-        <div class="print-title">🌿 WIC Meal Planner — Shopping List</div>
+        <div class="print-title">🌿 <span data-app-name>WIC Meal Planner</span> — Shopping List</div>
         <div class="print-meta" id="print-meta"></div>
       </div>
       <div id="shopping-list-body"></div>
@@ -2033,15 +2087,37 @@ const firebaseConfig = {
 const firebaseApp = initializeApp(firebaseConfig);
 const db = getFirestore(firebaseApp);
 const WORKER_URL = 'https://wic-helper.mvonroth.workers.dev';
+
+// ── Household data paths (see HOUSEHOLDS at the top of the file) ──
+const HOME = window.HOME;
+const recipesCol = (h = HOME) => collection(db, ...h.dataPath, 'recipes');
+const recipeDoc  = (id, h = HOME) => doc(db, ...h.dataPath, 'recipes', id);
+const planDocRef = (h = HOME) => doc(db, ...h.dataPath, 'weekplan', 'current');
+
+// First visit of a household with seedFrom: copy that household's recipes
+// once. A marker doc records the copy so it never runs twice.
+async function seedHouseholdIfNeeded() {
+  const source = HOME.seedFrom && window.HOUSEHOLDS[HOME.seedFrom];
+  if (!source || !HOME.dataPath.length) return;
+  const marker = doc(db, ...HOME.dataPath, 'meta', 'seed');
+  if ((await getDoc(marker)).exists()) return;
+  const mine = await getDocs(recipesCol());
+  if (mine.empty) {
+    setSyncStatus('loading', 'Copying recipes…');
+    const theirs = await getDocs(recipesCol(source));
+    await Promise.all(theirs.docs.map(d => setDoc(recipeDoc(d.id), d.data())));
+  }
+  await setDoc(marker, { from: HOME.seedFrom, at: new Date().toISOString() });
+}
 /* ================================================================
    AUTHENTICATION
    PIN is stored as a SHA-256 hash — never in plain text.
 
-   How to set or change your PIN:
+   How to set or change a household's PIN:
      1. Open the browser console and run:
             await hashPin('yourPINhere')
      2. Copy the resulting hash string
-     3. Paste it as the value of PIN_HASH below
+     3. Paste it as that household's pinHash in HOUSEHOLDS (top of file)
 
    While PIN_HASH is 'SET_YOUR_HASH_HERE' (the default), the lock
    screen is skipped entirely — no friction for anyone browsing.
@@ -2050,9 +2126,12 @@ const WORKER_URL = 'https://wic-helper.mvonroth.workers.dev';
    Changing the PIN automatically invalidates all saved sessions.
 ================================================================ */
 const AUTH = {
-  PIN_HASH:     "4dfc32fc79b06f35f05d8b431cdc32ce5b38d1c6cef268fc4d6e83574411b553", // paste your SHA-256 hash here to enable the lock
+  PIN_HASH:     window.HOME.pinHash, // set per household in HOUSEHOLDS at the top of the file
   SESSION_HOURS: 720,
 };
+
+// Each household keeps its own "stay unlocked" session on the device
+const SESSION_KEY = window.HOME_KEY === 'main' ? 'wic_session' : 'wic_session_' + window.HOME_KEY;
 
 async function hashPin(pin) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pin));
@@ -2069,7 +2148,7 @@ async function checkPin() {
   if (hash === AUTH.PIN_HASH) {
     if (document.getElementById('remember-me').checked) {
       const expiry = Date.now() + AUTH.SESSION_HOURS * 3600 * 1000;
-      localStorage.setItem('wic_session', JSON.stringify({ hash, expiry }));
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ hash, expiry }));
     }
     unlock();
   } else {
@@ -2086,13 +2165,17 @@ function unlock() {
   document.getElementById('lock-screen').classList.add('hidden');
 }
 
+// Household names in the header, lock screen and printout
+document.querySelectorAll('[data-app-name]').forEach(el => { el.textContent = HOME.appName; });
+document.getElementById('logo-sub').textContent = HOME.subtitle;
+
 function checkSession() {
   if (AUTH.PIN_HASH === 'SET_YOUR_HASH_HERE') {
     unlock();
     return;
   }
   try {
-    const saved = JSON.parse(localStorage.getItem('wic_session') || 'null');
+    const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
     if (saved && saved.hash === AUTH.PIN_HASH && saved.expiry > Date.now()) {
       unlock();
       return;
@@ -2125,7 +2208,7 @@ async function saveRecipeToFirestore(recipe) {
     setSyncStatus('saving', 'Saving…');
     const id = recipe.id || slugify(recipe.name);
     recipe.id = id;
-    await setDoc(doc(db, 'recipes', id), sanitizeForFirestore(recipe));
+    await setDoc(recipeDoc(id), sanitizeForFirestore(recipe));
     setSyncStatus('ok', 'Saved');
   } catch(e) {
     console.error('Save error:', e);
@@ -2136,7 +2219,7 @@ async function saveRecipeToFirestore(recipe) {
 // ── Delete a recipe from Firestore ──
 async function deleteRecipeFromFirestore(id) {
   try {
-    await deleteDoc(doc(db, 'recipes', id));
+    await deleteDoc(recipeDoc(id));
   } catch(e) {
     console.error('Delete error:', e);
   }
@@ -2151,7 +2234,7 @@ async function saveWeekPlan() {
     const flatPlan = weekPlan.flat().map(ri =>
       ri === 'LEFTOVERS' ? 'LEFTOVERS' : (ri !== null && allRecipes[ri]) ? allRecipes[ri].id : null
     );
-    await setDoc(doc(db, 'weekplan', 'current'), {
+    await setDoc(planDocRef(), {
       flatPlan,
       updatedAt: new Date().toISOString()
     });
@@ -2166,8 +2249,10 @@ async function saveWeekPlan() {
 async function loadFromFirestore() {
   setSyncStatus('loading', 'Loading…');
   try {
+    await seedHouseholdIfNeeded();
+
     // Load recipes
-    const snapshot = await getDocs(collection(db, 'recipes'));
+    const snapshot = await getDocs(recipesCol());
     allRecipes = [];
     snapshot.forEach(docSnap => {
       const r = docSnap.data();
@@ -2188,7 +2273,7 @@ async function loadFromFirestore() {
     });
 
     // Load week plan
-    const planDoc = await getDoc(doc(db, 'weekplan', 'current'));
+    const planDoc = await getDoc(planDocRef());
     if (planDoc.exists()) {
       const data = planDoc.data();
       // Support both old nested format and new flat format
@@ -2222,7 +2307,7 @@ async function loadFromFirestore() {
     }
 
     // Listen for real-time changes (so wife's additions appear instantly)
-    onSnapshot(collection(db, 'recipes'), snapshot => {
+    onSnapshot(recipesCol(), snapshot => {
       snapshot.docChanges().forEach(change => {
         const r = change.doc.data();
         r.id = change.doc.id;
@@ -2558,7 +2643,9 @@ function renderLibrary() {
   document.getElementById('stat-wic-high').textContent = highWic;
   document.getElementById('stat-avg-wic').textContent = avgWic + '%';
   document.getElementById('stat-sources').textContent = sources;
-  document.getElementById('library-sub').textContent = `${total} recipes imported • ${highWic} with high WIC coverage`;
+  document.getElementById('library-sub').textContent = window.WIC_ON
+    ? `${total} recipes imported • ${highWic} with high WIC coverage`
+    : `${total} recipes`;
 
   filterRecipes();
 }
@@ -2603,8 +2690,12 @@ function renderGrid(recipes) {
     const stars = '★'.repeat(r.stars) + '☆'.repeat(5 - r.stars);
     const wicIngs = r.ingredients.filter(i => isWicEligible(i));
     const buyIngs = r.ingredients.filter(i => !isWicEligible(i));
-    const topWic = wicIngs.slice(0,3).map(i => `<span class="tag tag-wic">${shortIng(i)}</span>`).join('');
-    const topBuy = buyIngs.slice(0,2).map(i => `<span class="tag tag-buy">${shortIng(i)}</span>`).join('');
+    const topWic = window.WIC_ON
+      ? wicIngs.slice(0,3).map(i => `<span class="tag tag-wic">${shortIng(i)}</span>`).join('')
+      : r.ingredients.slice(0,4).map(i => `<span class="tag">${shortIng(i)}</span>`).join('');
+    const topBuy = window.WIC_ON
+      ? buyIngs.slice(0,2).map(i => `<span class="tag tag-buy">${shortIng(i)}</span>`).join('')
+      : '';
 
     return `<div class="recipe-card" onclick="openRecipe(${allRecipes.indexOf(r)})">
       <div class="recipe-card-body">
@@ -2685,7 +2776,7 @@ function renderModal() {
   // Ingredients
   const ingList = document.getElementById('modal-ingredients');
   if (editMode) {
-    ingList.innerHTML = `<p class="edit-hint">Click WIC/Buy badge to override. Edit text to fix names. ✕ to remove.</p>`
+    ingList.innerHTML = `<p class="edit-hint">${window.WIC_ON ? 'Click WIC/Buy badge to override. ' : ''}Edit text to fix names. ✕ to remove.</p>`
       + r.ingredients.map((ing, i) => {
         const wic = isWicEligibleWithOverride(ing, idx);
         return `<li class="edit-ing-row" id="ing-row-${i}">
@@ -3061,7 +3152,7 @@ function pickRecipe(index) {
 }
 
 // ── Shopping list ──
-let shoppingViewMode = 'wic'; // 'wic' or 'section'
+let shoppingViewMode = window.WIC_ON ? 'wic' : 'section'; // 'wic' or 'section'
 
 // Grocery section definitions — order matters (this is store aisle order)
 // Grocery section definitions — order matters (store aisle order)
@@ -3366,7 +3457,7 @@ function renderShopping() {
           text: ing,
           count: 0,
           recipes: [],
-          isWic: isWicEligibleWithOverride(ing, ri),
+          isWic: window.WIC_ON && isWicEligibleWithOverride(ing, ri),
           section: assignSection(ing),
         };
       }
@@ -3389,8 +3480,8 @@ function renderShopping() {
   document.getElementById('shopping-summary').innerHTML = `
     <div class="stat-card"><span class="stat-num">${totalMeals}</span><span class="stat-label">Meals Planned</span></div>
     <div class="stat-card"><span class="stat-num">${uniqueRecipes}</span><span class="stat-label">Recipes</span></div>
-    <div class="stat-card" style="border-color:#C5DCC6;"><span class="stat-num" style="color:#2D5E30;">${wicCount}</span><span class="stat-label">WIC Items</span></div>
-    <div class="stat-card" style="border-color:#F2D5AA;"><span class="stat-num" style="color:#7A4E1A;">${buyCount}</span><span class="stat-label">Buy Yourself</span></div>`;
+    <div class="stat-card wic-only" style="border-color:#C5DCC6;"><span class="stat-num" style="color:#2D5E30;">${wicCount}</span><span class="stat-label">WIC Items</span></div>
+    <div class="stat-card wic-only" style="border-color:#F2D5AA;"><span class="stat-num" style="color:#7A4E1A;">${buyCount}</span><span class="stat-label">Buy Yourself</span></div>`;
 
   document.getElementById('shopping-sub').textContent =
     `${totalMeals} meals • ${items.length} ingredients`;
@@ -3634,7 +3725,7 @@ async function copyShoppingList() {
     } catch(e) { /* use keyword sort fallback */ }
   }
 
-  let text = `🌿 WIC MEAL PLANNER — SHOPPING LIST\n`;
+  let text = `🌿 ${window.HOME.appName.toUpperCase()} — SHOPPING LIST\n`;
   text += `${new Date().toLocaleDateString('en-US', {month:'long', day:'numeric', year:'numeric'})}\n\n`;
 
   GROCERY_SECTIONS.forEach(section => {
@@ -3914,14 +4005,14 @@ function showImportPreview(recipe, url) {
         ${recipe.cookTime ? `<span>⏱ ${recipe.cookTime}</span>` : ''}
         ${recipe.servings ? `<span>👥 ${recipe.servings}</span>` : ''}
         <span>📋 ${recipe.ingredients.length} ingredients</span>
-        <span style="color:var(--sage);">🌿 ${recipe.wicScore}% WIC</span>
+        <span class="wic-only" style="color:var(--sage);">🌿 ${recipe.wicScore}% WIC</span>
         <span style="color:var(--wic-blue-mid);">🔗 ${recipe.sourceLabel}</span>
       </div>
       <div class="import-preview-ings">
         ${recipe.ingredients.map(i => {
           const wic = isWicEligible(i);
           return `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px;">
-            <span style="width:7px;height:7px;border-radius:50%;background:${wic ? '#1E7E34' : '#B03A2E'};flex-shrink:0;display:inline-block;"></span>${i}
+            <span class="wic-only" style="width:7px;height:7px;border-radius:50%;background:${wic ? '#1E7E34' : '#B03A2E'};flex-shrink:0;display:inline-block;"></span>${i}
           </span>`;
         }).join('')}
       </div>
@@ -4194,14 +4285,14 @@ function showPhotoImportPreview(recipe) {
         ${recipe.cookTime ? `<span>⏱ ${recipe.cookTime}</span>` : ''}
         ${recipe.servings ? `<span>👥 ${recipe.servings}</span>` : ''}
         <span>📋 ${recipe.ingredients.length} ingredients</span>
-        <span style="color:var(--sage);">🌿 ${recipe.wicScore}% WIC</span>
+        <span class="wic-only" style="color:var(--sage);">🌿 ${recipe.wicScore}% WIC</span>
         <span>📷 Photo import</span>
       </div>
       <div class="import-preview-ings">
         ${recipe.ingredients.map(i => {
           const wic = isWicEligible(i);
           return `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px;">
-            <span style="width:7px;height:7px;border-radius:50%;background:${wic ? '#1E7E34' : '#B03A2E'};flex-shrink:0;display:inline-block;"></span>${i}
+            <span class="wic-only" style="width:7px;height:7px;border-radius:50%;background:${wic ? '#1E7E34' : '#B03A2E'};flex-shrink:0;display:inline-block;"></span>${i}
           </span>`;
         }).join('')}
       </div>

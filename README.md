@@ -76,6 +76,12 @@ My wife does the actual grocery shopping, which makes her the most important use
 
 ---
 
+## A Second Household
+
+The same app also runs for a family member in Florida who doesn't use WIC. Rather than copying the code, a small `HOUSEHOLDS` setting at the top of `index.html` gives each family its own PIN, its own recipes and meal plan in the database, and turns the WIC features off where they don't apply. Opening the app once with `?home=fl` sets that device to the Florida household. Every fix reaches both families at once.
+
+---
+
 ## What's Next
 
 - **Maine WIC Approved Product List** — Maine WIC publishes a public database of every approved product with UPC codes and categories. The plan is to make it searchable in the app, let users star preferred products per category, and surface only those on the shopping list — solving the hardest part of in-store WIC shopping.
