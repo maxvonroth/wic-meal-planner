@@ -3282,6 +3282,7 @@ Rules:
     headers: { 'Content-Type': 'application/json', 'X-App-Password': workerPassword },
     body: JSON.stringify({ ingredients: items.map(i => i.text) })
   });
+  if (response.status === 401) forgetWorkerPassword();
   if (!response.ok) throw new Error('AI sorting failed');
   const sectionMap = await response.json();
   return items.map((item) => ({
@@ -3308,6 +3309,7 @@ async function consolidateShoppingList(items) {
     body: JSON.stringify({ sections })
   });
 
+  if (response.status === 401) forgetWorkerPassword();
   if (!response.ok) throw new Error('Consolidation failed');
   const consolidated = await response.json();
 
@@ -3812,13 +3814,18 @@ async function fetchWithFallback(url) {
       name: 'worker',
       fetch: async () => {
         const workerUrl = window._WORKER_URL || 'https://wic-helper.mvonroth.workers.dev';
-        const workerPassword = localStorage.getItem('wic_app_password') || '';
+        const workerPassword = await getWorkerPassword();
+        if (!workerPassword) throw new Error('WORKER_ERROR: The app password is needed to import recipes.');
         const r = await fetch(workerUrl + '/fetch-recipe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-App-Password': workerPassword },
           body: JSON.stringify({ recipeUrl: url }),
           signal: AbortSignal.timeout(60000)
         });
+        if (r.status === 401) {
+          forgetWorkerPassword();
+          throw new Error('WORKER_ERROR: That app password didn\'t work. Click Import again to re-enter it.');
+        }
         const data = await r.json();
         if (data.error) throw new Error('WORKER_ERROR: ' + data.error);
         if (!r.ok) throw new Error('WORKER_ERROR: Worker request failed (' + r.status + ')');
@@ -4058,6 +4065,13 @@ function getWorkerPassword() {
   });
 }
 
+// The Worker rejected the saved password (401): drop it so the next AI
+// action asks for it again instead of failing with "Unauthorized" forever.
+function forgetWorkerPassword() {
+  localStorage.removeItem('wic_app_password');
+  if (window._setWorkerPassword) window._setWorkerPassword('');
+}
+
 function saveWorkerPassword() {
   const val = document.getElementById('worker-password-input').value.trim();
   if (!val) {
@@ -4236,6 +4250,10 @@ async function startPhotoImport() {
       signal: AbortSignal.timeout(90000)
     });
 
+    if (response.status === 401) {
+      forgetWorkerPassword();
+      throw new Error('That app password didn\'t work. Try again to re-enter it.');
+    }
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
       throw new Error(err.error || 'Worker returned an error');
